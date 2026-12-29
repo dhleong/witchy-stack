@@ -84,4 +84,24 @@
                         :same {:after :insert}}}
             {:triggers {:changed {:after :update}
                         :same {:after :insert}}}))
-        "Changed and removed triggers")))
+        "Changed and removed triggers"))
+
+  (testing "Reject changes we don't migrate"
+    (is (= [{:table :witches :column :pal-id}]
+           (->> (select-migrations
+                 {:tables {:witches {:columns [[:id :string :primary-key] [:pal-id :string]]}}}
+                 {:tables {:witches {:columns [[:id :string :primary-key] [:pal-id :integer]]}}})
+                :errors
+                (map #(select-keys % [:table :column]))))
+        "Changed column")
+
+    (is (= [{:table :witches :key :unique}]
+           (->> (select-migrations
+                 {:tables {:witches {:columns [[:id :string :primary-key]
+                                               [:name :string]]}}}
+                 {:tables {:witches {:columns [[:id :string :primary-key]
+                                               [:name :string]]
+                                     :unique [[:name]]}}})
+                :errors
+                (map #(select-keys % [:table :key]))))
+        "Changed table-level key")))
