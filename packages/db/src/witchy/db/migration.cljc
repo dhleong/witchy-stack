@@ -1,7 +1,6 @@
 (ns witchy.db.migration
   (:require
    #?(:cljs [applied-science.js-interop :as j])
-   [clojure.data :as data]
    [honey.sql :as sql]
    [promesa.core :as p]
    [witchy.db.internal :as internal :refer [witchy-internal-schema]]
@@ -78,14 +77,42 @@
     (p/doseq [spec (:triggers schema)]
       (perform-create-trigger cmds spec))))
 
+(defn- select-added-keys
+  [old new]
+  (reduce
+   dissoc
+   new
+   (keys old)))
+
+(defn- select-added-columns [table-id old-table new-table]
+  (let [old-column-names (into #{} (map first) (:columns old-table))]
+    (for [column (:columns new-table)
+          :when (not (contains? old-column-names (first column)))]
+      {:alter-table table-id
+       :add-column column})))
+
 (defn select-migrations [old-schema new-schema]
-  ; TODO: Compute
-  (let [[deleted added unchanged] (data/diff old-schema new-schema)]
-    (cond-> {}
-      added (assoc :creates added)
-      (:tables deleted) (update :queries (fnil into [])
-                                (for [[table-id _] (:tables deleted)]
-                                  {:drop-table table-id})))))
+  (let [old-tables (:tables old-schema)
+        new-tables (:tables new-schema)
+        added-tables (select-added-keys old-tables new-tables)
+        added-triggers (select-added-keys (:triggers old-schema) (:triggers new-schema))
+        dropped-table-ids (->> (keys old-tables)
+                               (remove (partial contains? new-tables)))
+        add-column-queries (->> new-tables
+                                (mapcat
+                                 (fn [[table-id new-table]]
+                                   (when-let [old-table (get old-tables table-id)]
+                                     (select-added-columns table-id old-table new-table)))))
+        creates (merge
+                 (when (seq added-tables) {:tables added-tables})
+                 (when (seq added-triggers) {:triggers added-triggers}))
+        queries (concat (map (fn [table-id]
+                               {:drop-table table-id})
+                             dropped-table-ids)
+                        add-column-queries)]
+    (merge
+     (when creates {:creates creates})
+     (when (seq queries) {:queries queries}))))
 
 (defn- perform-migration [{:keys [query] :as cmds} new-schema]
   (p/let [old-schema-rows (query {:select [:value]
