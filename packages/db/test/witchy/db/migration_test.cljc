@@ -50,8 +50,8 @@
             {:tables {:witches {:columns [[:id :string :primary-key]]}}}))))
 
   (testing "Add, change and remove indexes"
-    (is (= {:queries [{:drop-index [:by-changed :if-exists]}
-                      {:drop-index [:by-removed :if-exists]}
+    (is (= {:queries [{:drop-index :by-changed}
+                      {:drop-index :by-removed}
                       {:alter-table :witches
                        :drop-column :old}
                       {:create-index [[:by-changed :if-not-exists]

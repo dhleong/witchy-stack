@@ -110,7 +110,7 @@
         new-indexes (index-by-first (:indexes new-table))]
     {:drops (for [[index-name index] old-indexes
                   :when (not= index (get new-indexes index-name))]
-              {:drop-index [index-name :if-exists]})
+              {:drop-index index-name})
      :creates (for [[index-name [_ & columns :as index]] new-indexes
                     :when (not= index (get old-indexes index-name))]
                 (format-create-index table-id index-name columns))}))
