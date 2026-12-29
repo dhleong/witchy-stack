@@ -1,10 +1,12 @@
 (ns witchy.db.migration
   (:require
    #?(:cljs [applied-science.js-interop :as j])
+   [clojure.data :as data]
    [honey.sql :as sql]
    [promesa.core :as p]
-   [witchy.db.internal :as internal]
-   [witchy.db.shared :refer [format-sql]]))
+   [witchy.db.internal :as internal :refer [witchy-internal-schema]]
+   [witchy.db.shared :refer [format-sql]]
+   [witchy.db.transforms :as transforms]))
 
 (def ^:private log-error #? (:cljs js/console.error
                              :clj println))
@@ -65,6 +67,59 @@
                         (keyword? v)
                         (name)))}))
 
+(defn- perform-creates [cmds schema]
+  (p/do
+    (p/doseq [spec (:tables schema)]
+      (perform-create-table cmds spec)
+      (let [[table-name table-spec] spec]
+        (p/doseq [[index-name & columns] (:indexes table-spec)]
+          (perform-create-index cmds table-name index-name columns))))
+
+    (p/doseq [spec (:triggers schema)]
+      (perform-create-trigger cmds spec))))
+
+(defn select-migrations [old-schema new-schema]
+  ; TODO: Compute
+  (let [[deleted added unchanged] (data/diff old-schema new-schema)]
+    (cond-> {}
+      added (assoc :creates added)
+      (:tables deleted) (update :queries (fnil into [])
+                                (for [[table-id _] (:tables deleted)]
+                                  {:drop-table table-id})))))
+
+(defn- perform-migration [{:keys [query] :as cmds} new-schema]
+  (p/let [old-schema-rows (query {:select [:value]
+                                  :from internal/data-table-name
+                                  :where [:= :id "current-schema"]})
+          transit (transforms/from-column-type :transit)
+          ->clj (partial transforms/db->clj transit)
+          old-schema (-> (last (ffirst old-schema-rows))
+                         (->clj))
+          {:keys [creates queries]} (select-migrations old-schema new-schema)]
+    (when (seq creates)
+      (perform-creates cmds creates))
+    (p/doseq [migration queries]
+      (execute-logging cmds migration))))
+
+(defn- serializable-schema
+  "The expanded schema's :transforms hold transformer instances, which
+   transit can't write. Column specs already carry the storage type."
+  [schema]
+  (update schema :tables
+          (fn [tables]
+            (into {}
+                  (map (fn [[table-id table]]
+                         [table-id (dissoc table :transforms)]))
+                  tables))))
+
+(defn- write-new-schema [{:keys [execute]} new-schema]
+  (let [transit (transforms/from-column-type :transit)]
+    (execute
+     {:replace-into internal/data-table-name
+      :values [{:id "current-schema"
+                :value (transforms/clj->db transit
+                                           (serializable-schema new-schema))}]})))
+
 (defn perform [cmds initial-version schema {:keys [update-version?]}]
   (p/let [new-version
           (cond
@@ -78,21 +133,17 @@
              (p/doseq [[k v] (select-keys (:pragma schema) persistent-pragmas)]
                (perform-pragma cmds k v))
 
-             (p/doseq [spec (:tables schema)]
-               (perform-create-table cmds spec)
-               (let [[table-name table-spec] spec]
-                 (p/doseq [[index-name & columns] (:indexes table-spec)]
-                   (perform-create-index cmds table-name index-name columns))))
-
-             (p/doseq [spec (:triggers schema)]
-               (perform-create-trigger cmds spec))
+             (perform-creates cmds witchy-internal-schema)
+             (perform-creates cmds schema)
 
              ; We migrated directly to the schema's version
              (:version schema))
 
             ; TODO: Migrations
             :else
-            (println "TODO Migrate from " initial-version " -> " (:tables schema)))]
+            (p/do
+              (println "Migrate from " initial-version " -> " (:tables schema))
+              (perform-migration cmds schema)))]
 
     ; Always run per-connection pragmas
     (p/doseq [[k v] (:pragma schema)]
@@ -102,6 +153,7 @@
     (if new-version
       (p/do
         (when update-version?
+          (write-new-schema cmds schema)
           (perform-pragma cmds :user_version new-version))
         (println "Migrated from " initial-version " -> " (:version schema))
         new-version)
