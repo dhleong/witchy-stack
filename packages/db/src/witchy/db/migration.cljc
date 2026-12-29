@@ -97,6 +97,24 @@
        {:alter-table table-id
         :drop-column column-name}))))
 
+(defn- index-by-first
+  "Map each [id & spec] entry by its id, keeping the whole entry as the value"
+  [entries]
+  (into {} (map (juxt first identity)) entries))
+
+(defn- select-index-changes
+  "Diff a surviving table's :indexes (seq of [index-name & columns]) by name.
+   Changed indexes are dropped, then re-created with the new columns."
+  [table-id old-table new-table]
+  (let [old-indexes (index-by-first (:indexes old-table))
+        new-indexes (index-by-first (:indexes new-table))]
+    {:drops (for [[index-name index] old-indexes
+                  :when (not= index (get new-indexes index-name))]
+              {:drop-index [index-name :if-exists]})
+     :creates (for [[index-name [_ & columns :as index]] new-indexes
+                    :when (not= index (get old-indexes index-name))]
+                (format-create-index table-id index-name columns))}))
+
 (defn- select-changed-triggers
   "Triggers in both schemas whose spec changed"
   [old-triggers new-triggers]
@@ -125,18 +143,28 @@
                              (fn [[table-id new-table]]
                                (when-let [old-table (get old-tables table-id)]
                                  (select-column-changes table-id old-table new-table)))))
+        index-changes (->> new-tables
+                           (keep
+                            (fn [[table-id new-table]]
+                              (when-let [old-table (get old-tables table-id)]
+                                (select-index-changes table-id old-table new-table)))))
         creates (merge
                  (when (seq added-tables) {:tables added-tables})
                  (when (seq triggers-to-create) {:triggers triggers-to-create}))
         ; NOTE: Drop triggers before their tables (DROP TABLE takes its
-        ; triggers with it); :if-exists in case one is gone anyway
+        ; triggers with it); :if-exists in case one is gone anyway.
+        ; Drop indexes before column changes (SQLite won't drop an indexed
+        ; column), and create them after (they may use newly-added columns).
+        ; Indexes on added/dropped tables go with their table.
         queries (concat (map (fn [trigger-id]
                                {:drop-trigger [trigger-id :if-exists]})
                              dropped-trigger-ids)
+                        (mapcat :drops index-changes)
                         (map (fn [table-id]
                                {:drop-table table-id})
                              dropped-table-ids)
-                        column-queries)]
+                        column-queries
+                        (mapcat :creates index-changes))]
     (merge
      (when creates {:creates creates})
      (when (seq queries) {:queries queries}))))

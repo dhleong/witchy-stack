@@ -49,6 +49,31 @@
                                           [:pal-id :string]]}}}
             {:tables {:witches {:columns [[:id :string :primary-key]]}}}))))
 
+  (testing "Add, change and remove indexes"
+    (is (= {:queries [{:drop-index [:by-changed :if-exists]}
+                      {:drop-index [:by-removed :if-exists]}
+                      {:alter-table :witches
+                       :drop-column :old}
+                      {:create-index [[:by-changed :if-not-exists]
+                                      [:witches :name :coven]]}
+                      {:create-index [[:by-added :if-not-exists]
+                                      [:witches :coven]]}]}
+           (select-migrations
+            {:tables {:witches {:columns [[:id :string :primary-key]
+                                          [:name :string]
+                                          [:coven :string]
+                                          [:old :string]]
+                                :indexes [[:by-changed :name]
+                                          [:by-removed :old]
+                                          [:by-same :name]]}}}
+            {:tables {:witches {:columns [[:id :string :primary-key]
+                                          [:name :string]
+                                          [:coven :string]]
+                                :indexes [[:by-changed :name :coven]
+                                          [:by-same :name]
+                                          [:by-added :coven]]}}}))
+        "Index drops precede column drops; creates come last"))
+
   (testing "Change and remove triggers"
     (is (= {:queries [{:drop-trigger [:removed :if-exists]}
                       {:drop-trigger [:changed :if-exists]}]
