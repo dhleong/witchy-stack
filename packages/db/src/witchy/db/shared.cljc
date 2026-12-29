@@ -20,6 +20,21 @@
            (str/join " "))]))
  :create-view)
 
+;; EG: {:drop-trigger [:name :if-exists]}
+(sql/register-clause!
+ :drop-trigger
+ (fn [_ x]
+   (let [[name ie] (if (sequential? x)
+                     x
+                     [x nil])]
+     [(->> [(sql/sql-kw :drop)
+            (sql/sql-kw :trigger)
+            (when ie (sql/sql-kw ie))
+            (sql/format-entity name)]
+           (keep identity)
+           (str/join " "))]))
+ :create-trigger)
+
 (defn format-trigger-condition
   "EG: :after [:update [:col1 :col2] :on :table-name]"
   [clause x]

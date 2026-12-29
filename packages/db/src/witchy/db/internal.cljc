@@ -7,3 +7,10 @@
       (throw (ex-info "Unknown table; did you forget to setup with a schema?"
                       {:table-id table-id
                        :known-tables (keys (get-in @state [:schema]))}))))
+
+(def data-table-name :witchy-internal--data)
+
+(def witchy-internal-schema
+  {:tables
+   {data-table-name {:columns [[:id :string :primary-key]
+                               [:value :string]]}}})
