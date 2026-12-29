@@ -97,11 +97,27 @@
        {:alter-table table-id
         :drop-column column-name}))))
 
+(defn- select-changed-triggers
+  "Triggers in both schemas whose spec changed"
+  [old-triggers new-triggers]
+  (into {}
+        (filter (fn [[trigger-id new-trigger]]
+                  (when-let [old-trigger (get old-triggers trigger-id)]
+                    (not= old-trigger new-trigger))))
+        new-triggers))
+
 (defn select-migrations [old-schema new-schema]
   (let [old-tables (:tables old-schema)
         new-tables (:tables new-schema)
         added-tables (select-added-keys old-tables new-tables)
-        added-triggers (select-added-keys (:triggers old-schema) (:triggers new-schema))
+        old-triggers (:triggers old-schema)
+        new-triggers (:triggers new-schema)
+        changed-triggers (select-changed-triggers old-triggers new-triggers)
+        ; NOTE: Changed triggers get dropped, then re-created with the new spec
+        dropped-trigger-ids (concat (keys (select-added-keys new-triggers old-triggers))
+                                    (keys changed-triggers))
+        triggers-to-create (merge (select-added-keys old-triggers new-triggers)
+                                  changed-triggers)
         dropped-table-ids (->> (keys old-tables)
                                (remove (partial contains? new-tables)))
         column-queries (->> new-tables
@@ -111,8 +127,13 @@
                                  (select-column-changes table-id old-table new-table)))))
         creates (merge
                  (when (seq added-tables) {:tables added-tables})
-                 (when (seq added-triggers) {:triggers added-triggers}))
-        queries (concat (map (fn [table-id]
+                 (when (seq triggers-to-create) {:triggers triggers-to-create}))
+        ; NOTE: Drop triggers before their tables (DROP TABLE takes its
+        ; triggers with it); :if-exists in case one is gone anyway
+        queries (concat (map (fn [trigger-id]
+                               {:drop-trigger [trigger-id :if-exists]})
+                             dropped-trigger-ids)
+                        (map (fn [table-id]
                                {:drop-table table-id})
                              dropped-table-ids)
                         column-queries)]
@@ -129,10 +150,12 @@
           old-schema (-> (last (ffirst old-schema-rows))
                          (->clj))
           {:keys [creates queries]} (select-migrations old-schema new-schema)]
-    (when (seq creates)
-      (perform-creates cmds creates))
+    ; NOTE: Queries first, so drops free up names (of triggers, indexes)
+    ; before the creates (which use IF NOT EXISTS) reuse them
     (p/doseq [migration queries]
-      (execute-logging cmds migration))))
+      (execute-logging cmds migration))
+    (when (seq creates)
+      (perform-creates cmds creates))))
 
 (defn- serializable-schema
   "The expanded schema's :transforms hold transformer instances, which
@@ -172,7 +195,6 @@
              ; We migrated directly to the schema's version
              (:version schema))
 
-            ; TODO: Migrations
             :else
             (p/do
               (println "Migrate from " initial-version " -> " (:tables schema))

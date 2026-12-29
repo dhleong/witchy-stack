@@ -47,5 +47,16 @@
            (select-migrations
             {:tables {:witches {:columns [[:id :string :primary-key]
                                           [:pal-id :string]]}}}
-            {:tables {:witches {:columns [[:id :string :primary-key]]}}})))))
+            {:tables {:witches {:columns [[:id :string :primary-key]]}}}))))
 
+  (testing "Change and remove triggers"
+    (is (= {:queries [{:drop-trigger [:removed :if-exists]}
+                      {:drop-trigger [:changed :if-exists]}]
+            :creates {:triggers {:changed {:after :update}}}}
+           (select-migrations
+            {:triggers {:changed {:after :insert}
+                        :removed {:after :insert}
+                        :same {:after :insert}}}
+            {:triggers {:changed {:after :update}
+                        :same {:after :insert}}}))
+        "Changed and removed triggers")))
