@@ -84,12 +84,18 @@
    new
    (keys old)))
 
-(defn- select-added-columns [table-id old-table new-table]
-  (let [old-column-names (into #{} (map first) (:columns old-table))]
-    (for [column (:columns new-table)
-          :when (not (contains? old-column-names (first column)))]
-      {:alter-table table-id
-       :add-column column})))
+(defn- select-column-changes [table-id old-table new-table]
+  (let [old-column-names (into #{} (map first) (:columns old-table))
+        new-column-names (into #{} (map first) (:columns new-table))]
+    (concat
+     (for [column (:columns new-table)
+           :when (not (contains? old-column-names (first column)))]
+       {:alter-table table-id
+        :add-column column})
+     (for [[column-name] (:columns old-table)
+           :when (not (contains? new-column-names column-name))]
+       {:alter-table table-id
+        :drop-column column-name}))))
 
 (defn select-migrations [old-schema new-schema]
   (let [old-tables (:tables old-schema)
@@ -98,18 +104,18 @@
         added-triggers (select-added-keys (:triggers old-schema) (:triggers new-schema))
         dropped-table-ids (->> (keys old-tables)
                                (remove (partial contains? new-tables)))
-        add-column-queries (->> new-tables
-                                (mapcat
-                                 (fn [[table-id new-table]]
-                                   (when-let [old-table (get old-tables table-id)]
-                                     (select-added-columns table-id old-table new-table)))))
+        column-queries (->> new-tables
+                            (mapcat
+                             (fn [[table-id new-table]]
+                               (when-let [old-table (get old-tables table-id)]
+                                 (select-column-changes table-id old-table new-table)))))
         creates (merge
                  (when (seq added-tables) {:tables added-tables})
                  (when (seq added-triggers) {:triggers added-triggers}))
         queries (concat (map (fn [table-id]
                                {:drop-table table-id})
                              dropped-table-ids)
-                        add-column-queries)]
+                        column-queries)]
     (merge
      (when creates {:creates creates})
      (when (seq queries) {:queries queries}))))

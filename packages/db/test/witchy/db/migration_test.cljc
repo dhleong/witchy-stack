@@ -37,5 +37,15 @@
            (select-migrations
             {:tables {:witches {:columns [[:id :string :primary-key]]}}}
             {:tables {:witches {:columns [[:id :string :primary-key]
-                                          [:pal-id :string]]}}})))))
+                                          [:pal-id :string]]}}}))))
+
+  (testing "Drop columns"
+    (is (= {:queries
+            [{:alter-table :witches
+              :drop-column :pal-id}]}
+
+           (select-migrations
+            {:tables {:witches {:columns [[:id :string :primary-key]
+                                          [:pal-id :string]]}}}
+            {:tables {:witches {:columns [[:id :string :primary-key]]}}})))))
 
