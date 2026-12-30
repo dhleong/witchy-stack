@@ -10,4 +10,5 @@
              (api/list-node
               (list* (api/token-node 'let)
                      (api/vector-node [tx tx])
+                     (api/list-node [(api/token-node 'nil?) tx])
                      body)))}))

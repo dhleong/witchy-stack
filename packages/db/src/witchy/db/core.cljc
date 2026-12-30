@@ -128,12 +128,14 @@
    - `(with-transaction tx body...)` where `tx` is a symbol: if `tx` is
      non-nil, runs `body` joining that transaction; otherwise starts a new one.
 
-   Returns a promise; `body` must return a promise."
+   `body` runs as if wrapped in `p/do`: forms are sequenced, each awaited,
+   and the result is a promise of the last form's value. Synchronous throws
+   in `body` become rejections."
   {:arglists '([[tx] & body] [tx & body])}
   [tx & body]
   (if (vector? tx)
-    `(with-transaction* (fn ~tx ~@body))
-    `(let [f# (fn [~tx] ~@body)]
+    `(with-transaction* (fn ~tx (p/do ~@body)))
+    `(let [f# (fn [~tx] (p/do ~@body))]
        (if (nil? ~tx)
          (with-transaction* f#)
          (f# ~tx)))))
