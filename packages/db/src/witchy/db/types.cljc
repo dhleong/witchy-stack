@@ -7,11 +7,15 @@
 
 (deftype Queryable [id format f tables query]
   IFn
-  (-invoke [_this]
+  (#?(:clj invoke :cljs -invoke) [_this]
     (f))
-  (-invoke [_this params]
+  (#?(:clj invoke :cljs -invoke) [_this params]
     ; NOTE: For non-parametrized queries, this arity is on-success
     (f params))
-  (-invoke [_this on-success params]
+  (#?(:clj invoke :cljs -invoke) [_this on-success params]
     (f on-success params)))
 
+(deftype Transaction [tx-value pending-tables])
+
+(defn transaction? [v]
+  (instance? Transaction v))

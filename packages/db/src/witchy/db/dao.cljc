@@ -5,7 +5,8 @@
    [witchy.db.core :as db]
    [witchy.db.internal :as internal]
    [witchy.db.observation :refer [extract-tables]]
-   [witchy.db.transforms :as transforms]))
+   [witchy.db.transforms :as transforms]
+   [witchy.db.types :refer [transaction?]]))
 
 (defn ->db [table-id map-like]
   (let [table (internal/table-schema table-id)]
@@ -43,29 +44,43 @@
         ; Done!
         v))))
 
-(defn- replace-or-insert [method table-id map-likes]
-  (when (seq map-likes)
-    (db/execute {method table-id
-                 :values (map (partial ->db table-id) map-likes)})))
+(defn- replace-or-insert
+  ([method table-id map-likes] (replace-or-insert nil method table-id map-likes))
+  ([tx method table-id map-likes]
+   (when (seq map-likes)
+     (db/execute tx {method table-id
+                     :values (map (partial ->db table-id) map-likes)}))))
 
-(defn insert-maps [table-id map-likes]
-  (replace-or-insert :insert-into table-id map-likes))
+(defn insert-maps
+  ([table-id map-likes] (insert-maps nil table-id map-likes))
+  ([tx table-id map-likes]
+   (replace-or-insert tx :insert-into table-id map-likes)))
 
-(defn insert-map [table-id map-like]
-  (insert-maps table-id [map-like]))
+(defn insert-map
+  ([table-id map-like] (insert-map nil table-id map-like))
+  ([tx table-id map-like]
+   (insert-maps tx table-id [map-like])))
 
-(defn replace-maps [table-id map-likes]
-  (replace-or-insert :replace-into table-id map-likes))
+(defn replace-maps
+  ([table-id map-likes] (replace-maps nil table-id map-likes))
+  ([tx table-id map-likes]
+   (replace-or-insert tx :replace-into table-id map-likes)))
 
-(defn replace-map [table-id map-like]
-  (replace-maps table-id [map-like]))
+(defn replace-map
+  ([table-id map-like] (replace-map nil table-id map-like))
+  ([tx table-id map-like]
+   (replace-maps tx table-id [map-like])))
 
 (defn query
   "Unlike the core query function, this dao method will automatically
    transform any special/transformed columns"
-  ([statement] (query (extract-tables statement) statement))
-  ([tables statement]
-   (p/let [rows (db/query statement)
+  ([statement] (query nil statement))
+  ([tx-or-tables statement]
+   (if (or (nil? tx-or-tables) (transaction? tx-or-tables))
+     (query tx-or-tables (extract-tables statement) statement)
+     (query nil tx-or-tables statement)))
+  ([tx tables statement]
+   (p/let [rows (db/query tx statement)
            with-tables (into #{} (keys (:with statement)))
            transform-tables (->> tables (remove with-tables))]
      ; TODO: If rows rename a transformed column, we kinda need to
@@ -95,29 +110,34 @@
 (defn by-primary-key
   "Read a single row from a table by its primary key. If the table's primary
    key is compound, you may provide either a tuple or a map of column names"
-  [table-id primary-key]
-  (p/let [table (internal/table-schema table-id)
-          where-clause (build-where-clause table primary-key)
-          rows (query [table-id]
-                      {:select :*
-                       :from table-id
-                       :where where-clause})]
-    (first rows)))
+  ([table-id primary-key] (by-primary-key nil table-id primary-key))
+  ([tx table-id primary-key]
+   (p/let [table (internal/table-schema table-id)
+           where-clause (build-where-clause table primary-key)
+           rows (query tx [table-id]
+                       {:select :*
+                        :from table-id
+                        :where where-clause})]
+     (first rows))))
 
-(defn update-primary-key [table-id primary-key map-like]
-  (p/let [table (internal/table-schema table-id)
-          where-clause (build-where-clause table primary-key)]
-    (db/execute {:update table-id
-                 :set (->db table-id map-like)
-                 :where where-clause})))
+(defn update-primary-key
+  ([table-id primary-key map-like]
+   (update-primary-key nil table-id primary-key map-like))
+  ([tx table-id primary-key map-like]
+   (p/let [table (internal/table-schema table-id)
+           where-clause (build-where-clause table primary-key)]
+     (db/execute tx {:update table-id
+                     :set (->db table-id map-like)
+                     :where where-clause}))))
 
 (defn delete-primary-keys
   "Delete a collection of entries by their primary keys in the given table.
    See by-primary-key for how to provide a primary key."
-  [table-id primary-keys]
-  (p/let [table (internal/table-schema table-id)
-          where-clauses (map (partial build-where-clause table) primary-keys)
-          rows (query [table-id]
-                      {:delete-from table-id
-                       :where (into [:or] where-clauses)})]
-    (first rows)))
+  ([table-id primary-keys] (delete-primary-keys nil table-id primary-keys))
+  ([tx table-id primary-keys]
+   (p/let [table (internal/table-schema table-id)
+           where-clauses (map (partial build-where-clause table) primary-keys)
+           rows (query tx [table-id]
+                       {:delete-from table-id
+                        :where (into [:or] where-clauses)})]
+     (first rows))))
