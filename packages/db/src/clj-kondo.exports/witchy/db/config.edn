@@ -1,0 +1,3 @@
+;; Consumers import this config with:
+;;   clj-kondo --lint "$(clojure -Spath)" --dependencies --copy-configs --skip-lint
+{:hooks {:analyze-call {witchy.db.core/with-transaction witchy.db.clj-kondo-hooks/with-transaction}}}

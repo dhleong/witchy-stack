@@ -6,6 +6,7 @@
             promesa.core/doseq clojure.core/doseq
             promesa.core/plet clojure.core/let
             promesa.core/recur clojure.core/recur
-            reagent.core/with-let clojure.core/let}}
+            reagent.core/with-let clojure.core/let}
+  :config-paths ["../packages/db/src/clj-kondo.exports/witchy/db"]}
 
 

@@ -104,8 +104,13 @@
 
       (vals triggers)))))
 
-(defn notify-updates-from-query [query]
+(defn tables-updated-by-query
+  "Returns the set of tables that executing `query` may have modified"
+  [query]
   (when-not (:select query)
-    (doseq [table (into (extract-tables query)
-                        (extract-trigger-tables query))]
-      (notify-table-updated table))))
+    (into (extract-tables query)
+          (extract-trigger-tables query))))
+
+(defn notify-updates-from-query [query]
+  (doseq [table (tables-updated-by-query query)]
+    (notify-table-updated table)))
