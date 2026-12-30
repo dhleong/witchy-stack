@@ -44,7 +44,7 @@
    - `:transaction` (optional) `(fn [db f])`. Must call
      `(f tx)` (which returns a promise) inside an exclusive transaction
      on the resolved `db`; eg for expo-sqlite:
-     `#(.withExclusiveTransactionAsync %1 %2)`. Required to use
+     `(fn [^js db f] (.withExclusiveTransactionAsync db f))`. Required to use
      [[with-transaction]] and [[with-transaction*]].
    - `:format-opts` Options for formatting SQL"
   ([impl] (init! impl nil))
